@@ -30,16 +30,26 @@ def txt_to_xlsx(txt_path, xlsx_path):
         encodings = ['utf-8', 'latin-1', 'iso-8859-1', 'cp1252']
         df = None
         
-        # Detectar delimitador común (tab, coma, punto y coma, pipe)
-        delimiters = ['\t', ',', ';', '|']
+        # Detectar delimitador común (tab, coma, punto y coma, pipe, espacios múltiples)
+        delimiters = ['\t', ',', ';', '|', r'\s+']
         
         for encoding in encodings:
             for delimiter in delimiters:
                 try:
-                    df = pd.read_csv(txt_path, encoding=encoding, sep=delimiter)
+                    # Configuración para mejor lectura
+                    df = pd.read_csv(
+                        txt_path, 
+                        encoding=encoding, 
+                        sep=delimiter,
+                        skipinitialspace=True,  # Eliminar espacios al inicio
+                        skip_blank_lines=True,  # Saltar líneas vacías
+                        engine='python' if delimiter == r'\s+' else 'c'
+                    )
+                    
                     # Verificar que tenga más de una columna (buen indicador de delimitador correcto)
                     if len(df.columns) > 1:
                         print(f"Archivo {txt_path} leído con encoding {encoding} y delimitador '{delimiter}'")
+                        print(f"Columnas detectadas: {list(df.columns)}")
                         break
                 except (UnicodeDecodeError, pd.errors.ParserError):
                     continue
@@ -57,8 +67,28 @@ def txt_to_xlsx(txt_path, xlsx_path):
                 lines = f.readlines()
             df = pd.DataFrame({'Contenido': [line.strip() for line in lines if line.strip()]})
         
-        # Guardar como XLSX
-        df.to_excel(xlsx_path, index=False, engine='openpyxl')
+        # Limpiar nombres de columnas (eliminar espacios extra y saltos de línea)
+        df.columns = df.columns.str.strip().str.replace('\n', ' ').str.replace('\r', '')
+        
+        # Rellenar valores vacíos con 0
+        df = df.fillna(0)
+        
+        # Reemplazar cadenas vacías con 0
+        df = df.replace(r'^\s*$', 0, regex=True)
+        
+        # Guardar como XLSX con formato
+        with pd.ExcelWriter(xlsx_path, engine='openpyxl') as writer:
+            df.to_excel(writer, index=False, sheet_name='Datos')
+            
+            # Ajustar el ancho de las columnas
+            worksheet = writer.sheets['Datos']
+            for idx, col in enumerate(df.columns):
+                max_length = max(
+                    df[col].astype(str).apply(len).max(),
+                    len(str(col))
+                ) + 2
+                worksheet.column_dimensions[chr(65 + idx)].width = min(max_length, 50)
+        
         print(f"Archivo guardado exitosamente en {xlsx_path}")
         return True
     except Exception as e:
